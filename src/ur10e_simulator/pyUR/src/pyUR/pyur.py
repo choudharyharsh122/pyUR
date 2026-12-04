@@ -387,7 +387,7 @@ class pyUR(BulletClient):
         # self.wrench = wrench  # np.ravel((self.wrench_rot @ np.reshape(wrench, (2, 3)).T).T)
 
 
-    def update_simulation(self, sleep_duration=0.01):
+    def update_simulation(self, sleep_duration=0.01, *, measure_step=False):
         """
         Updates the simulation
 
@@ -395,6 +395,7 @@ class pyUR(BulletClient):
         :type sleep_duration: float, optional, default=0.01
         """
 
+        step_ms = None
         # This is here to keep events and everything in open3D work even if we want slower simulation
         if sleep_duration is None or time.time()-self.last_step > sleep_duration:
 
@@ -424,7 +425,11 @@ class pyUR(BulletClient):
                         force=1
                     )
 
+            if measure_step:
+                started = time.perf_counter_ns()
             self.stepSimulation()
+            if measure_step:
+                step_ms = (time.perf_counter_ns() - started) / 1e6
             self.last_step = time.time()
             self.steps_done += 1
 
@@ -448,6 +453,7 @@ class pyUR(BulletClient):
         if self.gui and time.time()-self.last_render > 0.01 and self.visualizer.is_alive:
             self.visualizer.render()
             self.last_render = time.time()
+        return step_ms
 
     def toggle_gravity(self):
         """

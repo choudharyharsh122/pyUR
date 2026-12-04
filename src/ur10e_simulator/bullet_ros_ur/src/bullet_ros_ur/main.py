@@ -8,7 +8,7 @@ from bullet_ros_ur.msg import bullet_to_ros, AirskinStatus, Collisions, ros_to_b
 import numpy as np
 from controller_manager_msgs.srv import ListControllers
 from sensor_msgs.msg import JointState
-from std_msgs.msg import Header, String, Bool, Float32
+from std_msgs.msg import Header, String, Bool, Float32, Float64MultiArray
 from bullet_ros_ur.srv import grip, gripResponse, changeObjPose, changeObjPoseResponse, activateAirskin, activateAirskinResponse
 import tf.transformations as ts
 from visualization_msgs.msg import Marker, MarkerArray
@@ -100,6 +100,7 @@ class BulletROS:
 
         # Initialize the publisher for the bullet to ros message
         self.pub = rospy.Publisher("/bullet_ros/read", bullet_to_ros, queue_size=1)
+        self.step_timing_pub = rospy.Publisher("/bullet_ros/step_timing", Float64MultiArray, queue_size=100)
 
         self.collisions_pub = rospy.Publisher("/bullet_ros/collisions", Collisions, queue_size=1)
         self.mission_fingers_pub = None
@@ -281,6 +282,9 @@ class BulletROS:
         :return:
         :rtype:
         """
+        measure = self.step_timing_pub.get_num_connections() > 0
+        if measure:
+            started = time.perf_counter_ns()
         self.cmd = msg
 
         # Check which controller is running and based on that select how to move the robot (velocity or position)
@@ -304,7 +308,7 @@ class BulletROS:
 
         # Main loop - > call bullet movement function, update simulation, read new state, activate airskin and send all
         self.move()
-        self.client.update_simulation(None)
+        step_ms = self.client.update_simulation(None, measure_step=measure)
         self.read_state()
         if self.gripper:
             self.send_finger_joint()
@@ -338,6 +342,11 @@ class BulletROS:
         self.publish_wrench()
         #self.publish_grip_status()
         self.pub.publish(self.msg)
+        if step_ms is not None:
+            finished = time.perf_counter_ns()
+            self.step_timing_pub.publish(Float64MultiArray(
+                data=[finished / 1e9, step_ms, (finished - started) / 1e6]
+            ))
 
     def publish_wrench(self):
         """
